@@ -600,10 +600,6 @@ end:
   }
   if (writer.io) {
     avio_flush(writer.io->avio);
-    if (status < 0 && writer.io->avio->seekable) {
-      (void)lseek(writer.io->fd, 0, SEEK_SET);
-      (void)ftruncate(writer.io->fd, 0);
-    }
     fd_io_close(&writer.io);
   }
   if (writer.output_ctx) {

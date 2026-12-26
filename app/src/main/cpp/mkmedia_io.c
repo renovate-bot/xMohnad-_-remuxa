@@ -95,11 +95,8 @@ void media_free_string(char *text) {
 int fd_write_all(int fd, const uint8_t *buffer, size_t size) {
   while (size > 0) {
     ssize_t written = write(fd, buffer, size);
-    if (written < 0) {
-      if (errno == EINTR)
-        continue;
+    if (written < 0)
       return AVERROR(errno);
-    }
     buffer += written;
     size -= (size_t)written;
   }
@@ -108,10 +105,7 @@ int fd_write_all(int fd, const uint8_t *buffer, size_t size) {
 
 static int fd_io_read_packet(void *opaque, uint8_t *buffer, int size) {
   FdIo *io = opaque;
-  ssize_t bytes_read;
-  do {
-    bytes_read = read(io->fd, buffer, (size_t)size);
-  } while (bytes_read < 0 && errno == EINTR);
+  ssize_t bytes_read = read(io->fd, buffer, (size_t)size);
   if (bytes_read == 0)
     return AVERROR_EOF;
   return bytes_read < 0 ? AVERROR(errno) : (int)bytes_read;
@@ -215,8 +209,6 @@ int read_fd_bytes(int fd, uint8_t **data_out, size_t *size_out) {
   size_t total_read = 0;
   while (total_read < file_size) {
     ssize_t bytes_read = read(fd, data + total_read, file_size - total_read);
-    if (bytes_read < 0 && errno == EINTR)
-      continue;
     if (bytes_read < 0) {
       int err = AVERROR(errno);
       av_free(data);

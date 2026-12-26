@@ -119,7 +119,7 @@ int media_add_attachment_fd(Media *media, int fd, const char *name, const char *
  * duration is unknown). Returning non-zero from it cancels the write:
  * media_write_fd then returns AVERROR_EXIT.
  *
- * On any failure or cancellation the output is truncated to zero bytes.
+ * On failure or cancellation the caller is responsible for removing the output.
  * fd must not refer to one of the input files (AVERROR(EINVAL)). */
 typedef int (*MediaProgressCallback)(int64_t done_us, int64_t total_us, void *user_data);
 
@@ -127,7 +127,7 @@ int media_write_fd(Media *media, int fd, MediaProgressCallback on_progress, void
 
 /* Extracts a single track to fd in its native format (falling back to Matroska
  * when no standalone container exists for the track's codec).
- * Progress, cancellation, truncation on error, and fd rules match media_write_fd. */
+ * Progress, cancellation, and fd rules match media_write_fd. */
 int media_extract_track_fd(Media *media, int track_index, int fd, MediaProgressCallback on_progress,
                            void *user_data);
 
