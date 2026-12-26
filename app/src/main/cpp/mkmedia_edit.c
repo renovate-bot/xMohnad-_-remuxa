@@ -105,16 +105,11 @@ int clone_stream(AVFormatContext *format_ctx, const AVStream *src, AVStream **st
 }
 
 void source_clear_queue(MediaSource *source) {
-  PacketNode *node = source->queue_head;
-  while (node) {
-    PacketNode *next = node->next;
-    av_packet_free(&node->packet);
-    free(node);
-    node = next;
+  if (source->packet_queue) {
+    AVPacket *pkt;
+    while (av_fifo_read(source->packet_queue, &pkt, 1) >= 0)
+      av_packet_free(&pkt);
   }
-  source->queue_head = NULL;
-  source->queue_tail = NULL;
-  source->queue_count = 0;
   if (source->packet)
     av_packet_unref(source->packet);
   source->has_packet = false;
@@ -122,6 +117,7 @@ void source_clear_queue(MediaSource *source) {
 
 static void source_close(MediaSource *source) {
   source_clear_queue(source);
+  av_fifo_freep2(&source->packet_queue);
   av_packet_free(&source->packet);
   avformat_close_input(&source->format_ctx);
   fd_io_close(&source->io);
@@ -140,8 +136,9 @@ static int source_open(MediaSource *source, int fd, const char *display_name) {
     return status;
 
   source->packet = av_packet_alloc();
+  source->packet_queue = av_fifo_alloc2(64, sizeof(AVPacket *), AV_FIFO_FLAG_AUTO_GROW);
   source->format_ctx = avformat_alloc_context();
-  if (!source->packet || !source->format_ctx) {
+  if (!source->packet || !source->packet_queue || !source->format_ctx) {
     status = AVERROR(ENOMEM);
     goto fail;
   }

@@ -5,6 +5,7 @@
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/fifo.h>
 #include <sys/types.h>
 
 _Static_assert(sizeof(off_t) == 8, "64-bit off_t is required for large MKV files");
@@ -23,11 +24,6 @@ typedef struct {
   AVIOContext *avio;
 } FdIo;
 
-typedef struct PacketNode {
-  AVPacket *packet;
-  struct PacketNode *next;
-} PacketNode;
-
 /* An input file that provides packets (the main file or an imported one) */
 typedef struct {
   AVFormatContext *format_ctx;
@@ -37,9 +33,7 @@ typedef struct {
   int64_t *last_in_dts;    /* last normalized DTS per source stream index */
   int64_t *next_in_dts_us; /* predicted next DTS in AV_TIME_BASE_Q per source stream index */
   AVPacket *packet;        /* next packet ready for writing */
-  PacketNode *queue_head;
-  PacketNode *queue_tail;
-  int queue_count;
+  AVFifo *packet_queue;    /* FIFO of AVPacket* */
   bool has_packet;
   bool is_eof;
   bool is_read_started;

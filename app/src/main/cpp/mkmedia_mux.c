@@ -228,19 +228,11 @@ static int source_enqueue_packet(const MediaWriter *writer, MediaSource *source)
     if (packet->stream_index >= 0 && (unsigned)packet->stream_index < source->stream_count) {
       int stream_index = source->stream_map[packet->stream_index];
       if (stream_index >= 0 && writer->output_stream_map[stream_index] >= 0) {
-        PacketNode *node = malloc(sizeof(*node));
-        if (!node) {
+        int write_status = av_fifo_write(source->packet_queue, &packet, 1);
+        if (write_status < 0) {
           av_packet_free(&packet);
-          return AVERROR(ENOMEM);
+          return write_status;
         }
-        node->packet = packet;
-        node->next = NULL;
-        if (source->queue_tail)
-          source->queue_tail->next = node;
-        else
-          source->queue_head = node;
-        source->queue_tail = node;
-        source->queue_count++;
         return 1;
       }
     }
@@ -255,12 +247,42 @@ static int source_enqueue_packet(const MediaWriter *writer, MediaSource *source)
   return status;
 }
 
+typedef struct {
+  int stream_idx;
+  int count;
+} StreamCountCtx;
+
+static int count_stream_cb(void *opaque, void *buf, size_t *nb_elems) {
+  StreamCountCtx *ctx = opaque;
+  AVPacket *const *pkts = buf;
+  for (size_t i = 0; i < *nb_elems; i++)
+    if (pkts[i]->stream_index == ctx->stream_idx)
+      ctx->count++;
+  return 0;
+}
+
 static int count_queued_stream_packets(const MediaSource *source, int stream_idx) {
-  int count = 0;
-  for (const PacketNode *node = source->queue_head; node; node = node->next)
-    if (node->packet->stream_index == stream_idx)
-      count++;
-  return count;
+  size_t queued = av_fifo_can_read(source->packet_queue);
+  if (!queued)
+    return 0;
+  StreamCountCtx ctx = {.stream_idx = stream_idx};
+  av_fifo_peek_to_cb(source->packet_queue, count_stream_cb, &ctx, &queued, 0);
+  return ctx.count;
+}
+
+typedef struct {
+  int stream_idx;
+  int64_t min_pts;
+} MinPtsCtx;
+
+static int min_pts_cb(void *opaque, void *buf, size_t *nb_elems) {
+  MinPtsCtx *ctx = opaque;
+  AVPacket *const *pkts = buf;
+  for (size_t i = 0; i < *nb_elems; i++)
+    if (pkts[i]->stream_index == ctx->stream_idx && pkts[i]->pts != AV_NOPTS_VALUE &&
+        pkts[i]->pts < ctx->min_pts)
+      ctx->min_pts = pkts[i]->pts;
+  return 0;
 }
 
 /* Advances predicted next DTS in AV_TIME_BASE_Q (mirrors fftools ist_dts_update) */
@@ -297,16 +319,16 @@ static void advance_next_dts_us(MediaSource *source, AVStream *in_stream, const 
 /* Pops the next packet from source and ensures monotonic DTS <= PTS using lookahead for video.
  * Returns 1 = packet ready in source->packet, 0 = end of file, <0 = error. */
 static int read_next_packet(const MediaWriter *writer, MediaSource *source) {
-  while (!source->queue_head && !source->is_eof) {
+  while (!av_fifo_can_read(source->packet_queue) && !source->is_eof) {
     int status = source_enqueue_packet(writer, source);
     if (status < 0)
       return status;
   }
-  if (!source->queue_head)
+  if (!av_fifo_can_read(source->packet_queue))
     return 0;
 
-  PacketNode *head_node = source->queue_head;
-  AVPacket *head = head_node->packet;
+  AVPacket *head = NULL;
+  av_fifo_peek(source->packet_queue, &head, 1, 0);
   int stream_idx = head->stream_index;
   AVStream *in_stream = source->format_ctx->streams[stream_idx];
   int64_t last_dts = source->last_in_dts[stream_idx];
@@ -322,20 +344,27 @@ static int read_next_packet(const MediaWriter *writer, MediaSource *source) {
 
   if (in_stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && head->pts != AV_NOPTS_VALUE) {
     int stream_packets = count_queued_stream_packets(source, stream_idx);
-    while (stream_packets < REORDER_LOOKAHEAD && source->queue_count < MAX_SOURCE_QUEUE && !source->is_eof) {
+    while (stream_packets < REORDER_LOOKAHEAD && av_fifo_can_read(source->packet_queue) < MAX_SOURCE_QUEUE &&
+           !source->is_eof) {
       int status = source_enqueue_packet(writer, source);
       if (status < 0)
         return status;
-      if (status > 0 && source->queue_tail->packet->stream_index == stream_idx)
-        stream_packets++;
+      if (status > 0) {
+        size_t queued = av_fifo_can_read(source->packet_queue);
+        AVPacket *tail = NULL;
+        av_fifo_peek(source->packet_queue, &tail, 1, queued - 1);
+        if (tail->stream_index == stream_idx)
+          stream_packets++;
+      }
     }
 
-    int64_t min_pts = head->pts;
-    for (const PacketNode *node = head_node->next; node; node = node->next) {
-      if (node->packet->stream_index == stream_idx && node->packet->pts != AV_NOPTS_VALUE &&
-          node->packet->pts < min_pts)
-        min_pts = node->packet->pts;
+    size_t queued = av_fifo_can_read(source->packet_queue);
+    MinPtsCtx min_ctx = {.stream_idx = stream_idx, .min_pts = head->pts};
+    if (queued > 1) {
+      size_t remain = queued - 1;
+      av_fifo_peek_to_cb(source->packet_queue, min_pts_cb, &min_ctx, &remain, 1);
     }
+    int64_t min_pts = min_ctx.min_pts;
 
     if (head->dts == AV_NOPTS_VALUE || head->dts > min_pts ||
         (last_dts != AV_NOPTS_VALUE && head->dts < last_dts)) {
@@ -351,15 +380,11 @@ static int read_next_packet(const MediaWriter *writer, MediaSource *source) {
   source->last_in_dts[stream_idx] = head->dts;
   advance_next_dts_us(source, in_stream, head);
 
-  source->queue_head = head_node->next;
-  if (!source->queue_head)
-    source->queue_tail = NULL;
-  source->queue_count--;
+  av_fifo_read(source->packet_queue, &head, 1);
 
   av_packet_unref(source->packet);
   av_packet_move_ref(source->packet, head);
   av_packet_free(&head);
-  free(head_node);
   return 1;
 }
 
