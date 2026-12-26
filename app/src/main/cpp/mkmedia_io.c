@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <libavutil/bprint.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -25,57 +26,17 @@ void log_failure(const char *operation, int err) {
 /* Per-thread capture of FFmpeg log output (used by media_dump) */
 typedef struct {
   bool is_active;
-  char *buffer;
-  size_t length;
-  size_t capacity;
-  int err;
+  AVBPrint buffer;
 } LogCapture;
 
 static _Thread_local LogCapture log_capture;
-
-static void capture_append(int level, const char *fmt, va_list args) {
-  if (level > AV_LOG_INFO || log_capture.err < 0)
-    return;
-
-  va_list args_copy;
-  va_copy(args_copy, args);
-  int needed = vsnprintf(NULL, 0, fmt, args_copy);
-  va_end(args_copy);
-  if (needed < 0)
-    return;
-
-  size_t add = (size_t)needed;
-  if (add >= SIZE_MAX - log_capture.length) {
-    log_capture.err = AVERROR(ENOMEM);
-    return;
-  }
-  size_t required = log_capture.length + add + 1;
-  if (required > log_capture.capacity) {
-    size_t new_capacity = log_capture.capacity ? log_capture.capacity : 1024;
-    while (new_capacity < required) {
-      if (new_capacity > SIZE_MAX / 2) {
-        new_capacity = required;
-        break;
-      }
-      new_capacity *= 2;
-    }
-    char *grown = realloc(log_capture.buffer, new_capacity);
-    if (!grown) {
-      log_capture.err = AVERROR(ENOMEM);
-      return;
-    }
-    log_capture.buffer = grown;
-    log_capture.capacity = new_capacity;
-  }
-  vsnprintf(log_capture.buffer + log_capture.length, add + 1, fmt, args);
-  log_capture.length += add;
-}
 
 /* Captures while media_dump runs, otherwise forwards warnings and errors to logcat */
 static void ffmpeg_log_callback(void *avcl, int level, const char *fmt, va_list args) {
   level &= 0xff;
   if (log_capture.is_active) {
-    capture_append(level, fmt, args);
+    if (level <= AV_LOG_INFO)
+      av_vbprintf(&log_capture.buffer, fmt, args);
     return;
   }
   if (level > AV_LOG_WARNING)
@@ -106,18 +67,21 @@ int media_dump(const Media *media, char **dump_out) {
   if (!media)
     return AVERROR(EINVAL);
 
-  log_capture = (LogCapture){.is_active = true};
+  log_capture.is_active = true;
+  av_bprint_init(&log_capture.buffer, 0, AV_BPRINT_SIZE_UNLIMITED);
   av_dump_format(media->format_ctx, 0, media->format_ctx->url ? media->format_ctx->url : "", 0);
+  log_capture.is_active = false;
 
-  char *text = log_capture.buffer;
-  int err = log_capture.err;
-  log_capture = (LogCapture){0};
-
-  if (err < 0) {
-    free(text);
-    return err;
+  if (!av_bprint_is_complete(&log_capture.buffer)) {
+    av_bprint_finalize(&log_capture.buffer, NULL);
+    return AVERROR(ENOMEM);
   }
-  if (!text && !(text = strdup("")))
+
+  char *text = NULL;
+  int err = av_bprint_finalize(&log_capture.buffer, &text);
+  if (err < 0)
+    return err;
+  if (!text)
     return AVERROR(ENOMEM);
 
   *dump_out = text;
@@ -125,7 +89,7 @@ int media_dump(const Media *media, char **dump_out) {
 }
 
 void media_free_string(char *text) {
-  free(text);
+  av_free(text);
 }
 
 int fd_write_all(int fd, const uint8_t *buffer, size_t size) {
