@@ -17,8 +17,8 @@ android {
 
     defaultConfig {
         applicationId = android.namespace
-        versionCode = 1
-        versionName = "0.0.1"
+        versionCode = 2
+        versionName = "0.0.2"
 
         minSdk = 26
         targetSdk = 36

@@ -13,6 +13,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [v0.0.2] - 2026-12-26
+
 ### Added
 
 - Enable right-to-left (RTL) layout support ([xMohnad](https://github.com/xMohnad)) ([#7](https://github.com/xMohnad/remuxa/pull/7))
@@ -36,5 +38,6 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 - Initial release of Remuxa for Android 8.0+ ([xMohnad](https://github.com/xMohnad))
 
-[Unreleased]: https://github.com/xMohnad/remuxa/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/xMohnad/remuxa/compare/v0.0.2...HEAD
+[v0.0.2]: https://github.com/xMohnad/remuxa/compare/v0.0.1...v0.0.2
 [v0.0.1]: https://github.com/xMohnad/remuxa/releases/tag/v0.0.1
