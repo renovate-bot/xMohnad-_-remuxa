@@ -40,7 +40,7 @@ else()
 endif()
 
 # ---- Components kept in FFmpeg (everything else is disabled) ----
-set(FF_PROTOCOLS file)
+set(FF_PROTOCOLS file fd)
 set(FF_MUXERS matroska h264 hevc vvc ivf m4v mpeg1video mpeg2video vc1 mjpeg
               adts ac3 eac3 dts flac mp3 mp2 ogg opus truehd mlp tta wv wav
               srt ass webvtt sup)

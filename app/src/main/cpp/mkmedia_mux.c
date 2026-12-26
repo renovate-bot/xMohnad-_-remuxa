@@ -109,7 +109,7 @@ const char *media_track_extract_extension(const Media *media, int track_index) {
 typedef struct {
   Media *media;
   AVFormatContext *output_ctx;
-  FdIo *io;
+  AVIOContext *pb;
   int *output_stream_map;         /* Media stream index -> output stream index, -1 when excluded */
   int64_t *last_mux_dts;          /* last DTS passed to muxer per output stream */
   int64_t *ts_rescale_delta_last; /* state for av_rescale_delta() per output stream */
@@ -122,9 +122,8 @@ static bool is_output_same_as_input(const Media *media, int out_fd) {
     return false;
 
   for (int i = 0; i < media->source_count; i++) {
-    struct stat in_stat;
-    if (fstat(media->sources[i].io->fd, &in_stat) == 0 && in_stat.st_dev == out_stat.st_dev &&
-        in_stat.st_ino == out_stat.st_ino)
+    const MediaSource *source = &media->sources[i];
+    if (source->has_stat && source->dev == out_stat.st_dev && source->ino == out_stat.st_ino)
       return true;
   }
   return false;
@@ -143,6 +142,7 @@ static int reset_sources(Media *media) {
     if (!source->is_read_started)
       continue;
 
+    /* TODO: On Matroska, seeking back to 0 skips leading negative-PTS audio packets before the first video keyframe */
     int status = avformat_seek_file(source->format_ctx, -1, INT64_MIN, 0, INT64_MAX, 0);
     if (status < 0)
       status = av_seek_frame(source->format_ctx, -1, 0, AVSEEK_FLAG_BACKWARD);
@@ -578,11 +578,10 @@ static int write_output_fd(Media *media, int fd, const char *muxer_name, int sin
       goto end;
   }
 
-  /* From here the output file is modified, so failures truncate it */
-  status = fd_io_open(&writer.io, fd, true);
+  status = open_fd_avio(&writer.pb, fd, AVIO_FLAG_WRITE);
   if (status < 0)
     goto end;
-  writer.output_ctx->pb = writer.io->avio;
+  writer.output_ctx->pb = writer.pb;
   writer.output_ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
 
   status = avformat_write_header(writer.output_ctx, NULL);
@@ -598,9 +597,9 @@ end:
     if (status >= 0 && trailer_status < 0)
       status = trailer_status;
   }
-  if (writer.io) {
-    avio_flush(writer.io->avio);
-    fd_io_close(&writer.io);
+  if (writer.pb) {
+    avio_flush(writer.pb);
+    avio_closep(&writer.pb);
   }
   if (writer.output_ctx) {
     writer.output_ctx->pb = NULL;

@@ -4,6 +4,7 @@
 #include <libavutil/mathematics.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define GROW_ARRAY(ptr, count) grow_array((void **)&(ptr), (size_t)(count), sizeof(*(ptr)))
@@ -120,8 +121,10 @@ static void source_close(MediaSource *source) {
   source_clear_queue(source);
   av_fifo_freep2(&source->packet_queue);
   av_packet_free(&source->packet);
+  if (source->format_ctx)
+    source->format_ctx->pb = NULL;
   avformat_close_input(&source->format_ctx);
-  fd_io_close(&source->io);
+  avio_closep(&source->pb);
   free(source->stream_map);
   free(source->last_in_dts);
   free(source->next_in_dts_us);
@@ -132,7 +135,14 @@ static void source_close(MediaSource *source) {
 static int source_open(MediaSource *source, int fd, const char *display_name) {
   *source = (MediaSource){0};
 
-  int status = fd_io_open(&source->io, fd, false);
+  struct stat st;
+  if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+    source->dev = st.st_dev;
+    source->ino = st.st_ino;
+    source->has_stat = true;
+  }
+
+  int status = open_fd_avio(&source->pb, fd, AVIO_FLAG_READ);
   if (status < 0)
     return status;
 
@@ -143,7 +153,7 @@ static int source_open(MediaSource *source, int fd, const char *display_name) {
     status = AVERROR(ENOMEM);
     goto fail;
   }
-  source->format_ctx->pb = source->io->avio;
+  source->format_ctx->pb = source->pb;
   source->format_ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
 
   /* On failure FFmpeg frees the context and clears source->format_ctx */

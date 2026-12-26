@@ -10,22 +10,18 @@
 
 _Static_assert(sizeof(off_t) == 8, "64-bit off_t is required for large MKV files");
 
-#define IO_BUFFER_SIZE 32768
 /* Upper bound for in-memory attachment imports to prevent OOM on Android */
 #define MAX_ATTACHMENT_SIZE (128LL * 1024 * 1024)
 
 #define MS_TIME_BASE ((AVRational){1, 1000})
 
-/* A file descriptor exposed to FFmpeg as an AVIOContext */
-typedef struct {
-  int fd;
-  AVIOContext *avio;
-} FdIo;
-
 /* An input file that provides packets (the main file or an imported one) */
 typedef struct {
   AVFormatContext *format_ctx;
-  FdIo *io;
+  AVIOContext *pb;
+  dev_t dev;
+  ino_t ino;
+  bool has_stat;
   unsigned stream_count;   /* immutable count of streams owned by this source (sizes arrays below) */
   int *stream_map;         /* source stream index -> Media stream index, -1 if unused */
   int64_t *last_in_dts;    /* last normalized DTS per source stream index */
@@ -51,8 +47,7 @@ struct Media {
 /* mkmedia_io.c */
 void log_failure(const char *operation, int err);
 int fd_write_all(int fd, const uint8_t *buffer, size_t size);
-int fd_io_open(FdIo **io_out, int fd, bool is_writable);
-void fd_io_close(FdIo **io_ptr);
+int open_fd_avio(AVIOContext **avio_out, int fd, int flags);
 int read_fd_bytes(int fd, uint8_t **data_out, size_t *size_out);
 
 /* mkmedia_edit.c */

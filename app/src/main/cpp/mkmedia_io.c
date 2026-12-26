@@ -103,87 +103,20 @@ int fd_write_all(int fd, const uint8_t *buffer, size_t size) {
   return 0;
 }
 
-static int fd_io_read_packet(void *opaque, uint8_t *buffer, int size) {
-  FdIo *io = opaque;
-  ssize_t bytes_read = read(io->fd, buffer, (size_t)size);
-  if (bytes_read == 0)
-    return AVERROR_EOF;
-  return bytes_read < 0 ? AVERROR(errno) : (int)bytes_read;
-}
-
-static int fd_io_write_packet(void *opaque, const uint8_t *buffer, int size) {
-  FdIo *io = opaque;
-  int status = fd_write_all(io->fd, buffer, (size_t)size);
-  return status < 0 ? status : size;
-}
-
-static int64_t fd_io_seek(void *opaque, int64_t offset, int whence) {
-  FdIo *io = opaque;
-  if (whence == AVSEEK_SIZE) {
-    struct stat st;
-    if (fstat(io->fd, &st) < 0)
-      return AVERROR(errno);
-    return S_ISREG(st.st_mode) ? (int64_t)st.st_size : AVERROR(ENOSYS);
-  }
-  off_t position = lseek(io->fd, (off_t)offset, whence & ~AVSEEK_FORCE);
-  return position < 0 ? AVERROR(errno) : (int64_t)position;
-}
-
-void fd_io_close(FdIo **io_ptr) {
-  FdIo *io = *io_ptr;
-  if (!io)
-    return;
-  if (io->avio) {
-    av_freep(&io->avio->buffer);
-    avio_context_free(&io->avio);
-  }
-  if (io->fd >= 0)
-    close(io->fd);
-  free(io);
-  *io_ptr = NULL;
-}
-
-/* Duplicates fd and rewinds it. A writable fd is also truncated. */
-int fd_io_open(FdIo **io_out, int fd, bool is_writable) {
-  *io_out = NULL;
+/* Opens a duplicated copy of fd through FFmpeg's built-in fd: protocol */
+int open_fd_avio(AVIOContext **avio_out, int fd, int flags) {
+  *avio_out = NULL;
   if (fd < 0)
     return AVERROR(EINVAL);
 
-  FdIo *io = calloc(1, sizeof(*io));
-  if (!io)
-    return AVERROR(ENOMEM);
+  AVDictionary *opts = NULL;
+  int status = av_dict_set_int(&opts, "fd", fd, 0);
+  if (status < 0)
+    return status;
 
-  io->fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
-  if (io->fd < 0) {
-    int err = AVERROR(errno);
-    free(io);
-    return err;
-  }
-  struct stat st;
-  bool is_seekable = fstat(io->fd, &st) == 0 && S_ISREG(st.st_mode);
-  if (is_seekable) {
-    (void)lseek(io->fd, 0, SEEK_SET);
-    if (is_writable && ftruncate(io->fd, 0) < 0) {
-      int err = AVERROR(errno);
-      fd_io_close(&io);
-      return err;
-    }
-  }
-
-  unsigned char *buffer = av_malloc(IO_BUFFER_SIZE);
-  if (buffer)
-    io->avio =
-        avio_alloc_context(buffer, IO_BUFFER_SIZE, is_writable, io, is_writable ? NULL : fd_io_read_packet,
-                           is_writable ? fd_io_write_packet : NULL, is_seekable ? fd_io_seek : NULL);
-  if (!io->avio) {
-    av_free(buffer);
-    fd_io_close(&io);
-    return AVERROR(ENOMEM);
-  }
-  io->avio->seekable = is_seekable ? AVIO_SEEKABLE_NORMAL : 0;
-
-  *io_out = io;
-  return 0;
+  status = avio_open2(avio_out, "fd:", flags, NULL, &opts);
+  av_dict_free(&opts);
+  return status;
 }
 
 /* Reads a whole regular file into a padded buffer */
