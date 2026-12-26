@@ -6,10 +6,11 @@
 #include <string.h>
 #include <unistd.h>
 
-int grow_array(void **ptr, size_t count, size_t element_size) {
-  if (element_size > 0 && count > SIZE_MAX / element_size)
-    return AVERROR(ENOMEM);
-  void *resized = realloc(*ptr, count * element_size);
+#define GROW_ARRAY(ptr, count) grow_array((void **)&(ptr), (size_t)(count), sizeof(*(ptr)))
+
+/* Preserves *ptr on failure (unlike av_reallocp_array) so media_close stays safe on OOM */
+static int grow_array(void **ptr, size_t count, size_t element_size) {
+  void *resized = av_realloc_array(*ptr, count, element_size);
   if (!resized)
     return AVERROR(ENOMEM);
   *ptr = resized;
@@ -180,10 +181,10 @@ void media_close(Media **media_ptr) {
     return;
   for (int i = 0; i < media->source_count; i++)
     source_close(&media->sources[i]);
-  free(media->sources);
-  free(media->track_streams);
-  free(media->attachment_streams);
-  free(media->stream_excluded);
+  av_free(media->sources);
+  av_free(media->track_streams);
+  av_free(media->attachment_streams);
+  av_free(media->stream_excluded);
   free(media);
   *media_ptr = NULL;
 }
@@ -191,10 +192,10 @@ void media_close(Media **media_ptr) {
 /* Builds a Media around an opened source and takes ownership of it */
 static int media_create(Media **media_out, MediaSource *source) {
   Media *media = calloc(1, sizeof(*media));
-  MediaSource *sources = malloc(sizeof(*sources));
+  MediaSource *sources = av_malloc(sizeof(*sources));
   if (!media || !sources) {
     free(media);
-    free(sources);
+    av_free(sources);
     source_close(source);
     return AVERROR(ENOMEM);
   }
@@ -204,9 +205,9 @@ static int media_create(Media **media_out, MediaSource *source) {
   media->format_ctx = sources->format_ctx;
 
   unsigned stream_count = media->format_ctx->nb_streams;
-  media->track_streams = calloc(stream_count + 1, sizeof(int));
-  media->attachment_streams = calloc(stream_count + 1, sizeof(int));
-  media->stream_excluded = calloc(stream_count + 1, sizeof(bool));
+  media->track_streams = av_calloc(stream_count + 1, sizeof(int));
+  media->attachment_streams = av_calloc(stream_count + 1, sizeof(int));
+  media->stream_excluded = av_calloc(stream_count + 1, sizeof(bool));
   if (!media->track_streams || !media->attachment_streams || !media->stream_excluded) {
     media_close(&media);
     return AVERROR(ENOMEM);

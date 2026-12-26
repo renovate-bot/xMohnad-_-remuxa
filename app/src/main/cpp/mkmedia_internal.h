@@ -16,8 +16,6 @@ _Static_assert(sizeof(off_t) == 8, "64-bit off_t is required for large MKV files
 
 #define MS_TIME_BASE ((AVRational){1, 1000})
 
-#define GROW_ARRAY(ptr, count) grow_array((void **)&(ptr), (size_t)(count), sizeof(*(ptr)))
-
 /* A file descriptor exposed to FFmpeg as an AVIOContext */
 typedef struct {
   int fd;
@@ -58,7 +56,6 @@ void fd_io_close(FdIo **io_ptr);
 int read_fd_bytes(int fd, uint8_t **data_out, size_t *size_out);
 
 /* mkmedia_edit.c */
-int grow_array(void **ptr, size_t count, size_t element_size);
 AVStream *track_stream(const Media *media, int track_index);
 int clone_stream(AVFormatContext *format_ctx, const AVStream *src, AVStream **stream_out);
 int copy_chapters(const AVFormatContext *input_ctx, AVFormatContext *output_ctx);
