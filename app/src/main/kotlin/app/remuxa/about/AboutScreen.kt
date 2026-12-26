@@ -3,7 +3,6 @@ package app.remuxa.about
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,13 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,8 +29,9 @@ import app.remuxa.R
 import app.remuxa.ui.components.AppBar
 import app.remuxa.ui.components.Scaffold
 import app.remuxa.ui.components.SettingsDivider
+import app.remuxa.ui.components.SettingsGroup
 import app.remuxa.ui.components.SettingsNavigationRow
-import app.remuxa.ui.components.SettingsValueRow
+import app.remuxa.ui.components.SettingsRow
 import app.remuxa.ui.util.plus
 import app.remuxa.ui.util.showReplacing
 import kotlinx.coroutines.launch
@@ -81,25 +79,18 @@ fun AboutScreen(
             }
 
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 1.dp,
-                ) {
-                    Column {
-                        SettingsValueRow(
-                            icon = R.drawable.ic_info,
-                            title = stringResource(R.string.about_version),
-                            subtitle = versionSummary,
-                        )
-                        SettingsDivider()
-                        SettingsNavigationRow(
-                            icon = R.drawable.ic_license,
-                            title = stringResource(R.string.about_licenses),
-                            onClick = onOpenLicenses,
-                        )
-                    }
+                SettingsGroup {
+                    SettingsRow(
+                        title = stringResource(R.string.about_version),
+                        icon = R.drawable.ic_info,
+                        subtitle = versionSummary,
+                    )
+                    SettingsDivider()
+                    SettingsNavigationRow(
+                        icon = R.drawable.ic_license,
+                        title = stringResource(R.string.about_licenses),
+                        onClick = onOpenLicenses,
+                    )
                 }
             }
 

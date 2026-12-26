@@ -1,34 +1,29 @@
 package app.remuxa.settings
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.remuxa.R
 import app.remuxa.ui.components.AppBar
 import app.remuxa.ui.components.Scaffold
 import app.remuxa.ui.components.SettingsDivider
+import app.remuxa.ui.components.SettingsGroup
+import app.remuxa.ui.components.SettingsRow
 import app.remuxa.ui.util.plus
+import app.remuxa.util.AppLocale
 import app.remuxa.util.getCurrentAppLocaleTag
 import app.remuxa.util.getSupportedLocales
 import app.remuxa.util.setAppLocaleTag
@@ -53,60 +48,40 @@ fun LanguageScreen(onNavigateUp: () -> Unit) {
             contentPadding = contentPadding + PaddingValues(16.dp),
         ) {
             item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 1.dp,
-                ) {
-                    Column {
-                        locales.forEachIndexed { index, locale ->
-                            val isSelected = locale.tag.equals(activeTag, ignoreCase = true)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { setAppLocaleTag(locale.tag) }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = locale.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (isSelected) {
-                                            FontWeight.SemiBold
-                                        } else {
-                                            FontWeight.Medium
-                                        },
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                    locale.localizedName?.let { localized ->
-                                        Text(
-                                            text = localized,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                if (isSelected) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_check),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                            if (index < locales.lastIndex) SettingsDivider()
-                        }
+                SettingsGroup(modifier = Modifier.selectableGroup()) {
+                    locales.forEachIndexed { index, locale ->
+                        if (index > 0) SettingsDivider()
+                        LanguageRow(
+                            locale = locale,
+                            isSelected = locale.tag.equals(activeTag, ignoreCase = true),
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LanguageRow(locale: AppLocale, isSelected: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    SettingsRow(
+        title = locale.displayName,
+        subtitle = locale.localizedName,
+        titleColor = if (isSelected) colors.primary else colors.onSurface,
+        modifier = Modifier.selectable(
+            selected = isSelected,
+            role = Role.RadioButton,
+            onClick = { setAppLocaleTag(locale.tag) },
+        ),
+    ) {
+        if (isSelected) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

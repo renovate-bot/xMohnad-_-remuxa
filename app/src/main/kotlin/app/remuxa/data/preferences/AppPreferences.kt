@@ -32,22 +32,20 @@ enum class TabletUiMode(@get:StringRes val titleRes: Int) {
     NEVER(R.string.tablet_mode_never),
 }
 
-/** Lightweight reactive preference wrapper backed by [SharedPreferences]. */
+/** A [SharedPreferences] value observable as a [StateFlow]. */
 class Preference<T>(
-    private val key: String,
     private val defaultValue: T,
-    private val read: (SharedPreferences, String, T) -> T,
-    private val write: (SharedPreferences.Editor, String, T) -> Unit,
-    private val prefs: SharedPreferences,
+    initialValue: T,
+    private val save: (T) -> Unit,
 ) {
-    private val _state = MutableStateFlow(read(prefs, key, defaultValue))
+    private val _state = MutableStateFlow(initialValue)
     val state: StateFlow<T> = _state.asStateFlow()
 
     var value: T
         get() = _state.value
         set(newValue) {
             if (_state.value == newValue) return
-            prefs.edit { write(this, key, newValue) }
+            save(newValue)
             _state.value = newValue
         }
 
@@ -61,100 +59,31 @@ class AppPreferences private constructor(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    val themeMode: Preference<ThemeMode> = enumPreference(
-        key = "theme_mode",
-        defaultValue = ThemeMode.SYSTEM,
-        entries = ThemeMode.entries,
-    )
+    val themeMode = enumPref("theme_mode", ThemeMode.SYSTEM)
+    val appTheme = enumPref("app_theme", AppTheme.TOKYO_NIGHT)
+    val isAmoled = booleanPref("theme_dark_amoled", false)
+    val tabletUiMode = enumPref("tablet_ui_mode", TabletUiMode.AUTOMATIC)
+    val defaultWrapDetails = booleanPref("default_wrap_details", false)
+    val confirmDiscardChanges = booleanPref("confirm_discard_changes", true)
+    val outputFileSuffix = stringPref("output_file_suffix", "")
+    val defaultChapterDurationSec = intPref("default_chapter_duration_sec", DEFAULT_CHAPTER_DURATION_SEC)
+    val useFilenameAsTrackName = booleanPref("use_filename_as_track_name", true)
+    val hapticFeedback = booleanPref("haptic_feedback", true)
 
-    val appTheme: Preference<AppTheme> = enumPreference(
-        key = "app_theme",
-        defaultValue = AppTheme.TOKYO_NIGHT,
-        entries = AppTheme.entries,
-    )
+    private fun booleanPref(key: String, default: Boolean) =
+        Preference(default, prefs.getBoolean(key, default)) { prefs.edit { putBoolean(key, it) } }
 
-    val isAmoled: Preference<Boolean> = booleanPreference(
-        key = "theme_dark_amoled",
-        defaultValue = false,
-    )
+    private fun intPref(key: String, default: Int) =
+        Preference(default, prefs.getInt(key, default)) { prefs.edit { putInt(key, it) } }
 
-    val tabletUiMode: Preference<TabletUiMode> = enumPreference(
-        key = "tablet_ui_mode",
-        defaultValue = TabletUiMode.AUTOMATIC,
-        entries = TabletUiMode.entries,
-    )
+    private fun stringPref(key: String, default: String) =
+        Preference(default, prefs.getString(key, null) ?: default) { prefs.edit { putString(key, it) } }
 
-    val defaultWrapDetails: Preference<Boolean> = booleanPreference(
-        key = "default_wrap_details",
-        defaultValue = false,
-    )
-
-    val confirmDiscardChanges: Preference<Boolean> = booleanPreference(
-        key = "confirm_discard_changes",
-        defaultValue = true,
-    )
-
-    val outputFileSuffix: Preference<String> = stringPreference(
-        key = "output_file_suffix",
-        defaultValue = "",
-    )
-
-    val defaultChapterDurationSec: Preference<Int> = intPreference(
-        key = "default_chapter_duration_sec",
-        defaultValue = DEFAULT_CHAPTER_DURATION_SEC,
-    )
-
-    val useFilenameAsTrackName: Preference<Boolean> = booleanPreference(
-        key = "use_filename_as_track_name",
-        defaultValue = true,
-    )
-
-    val hapticFeedback: Preference<Boolean> = booleanPreference(
-        key = "haptic_feedback",
-        defaultValue = true,
-    )
-
-    private fun booleanPreference(key: String, defaultValue: Boolean): Preference<Boolean> =
-        Preference(
-            key = key,
-            defaultValue = defaultValue,
-            read = { sp, k, def -> sp.getBoolean(k, def) },
-            write = { editor, k, v -> editor.putBoolean(k, v) },
-            prefs = prefs,
-        )
-
-    private fun intPreference(key: String, defaultValue: Int): Preference<Int> =
-        Preference(
-            key = key,
-            defaultValue = defaultValue,
-            read = { sp, k, def -> sp.getInt(k, def) },
-            write = { editor, k, v -> editor.putInt(k, v) },
-            prefs = prefs,
-        )
-
-    private fun stringPreference(key: String, defaultValue: String): Preference<String> =
-        Preference(
-            key = key,
-            defaultValue = defaultValue,
-            read = { sp, k, def -> sp.getString(k, def) ?: def },
-            write = { editor, k, v -> editor.putString(k, v) },
-            prefs = prefs,
-        )
-
-    private fun <E : Enum<E>> enumPreference(
-        key: String,
-        defaultValue: E,
-        entries: List<E>,
-    ): Preference<E> = Preference(
-        key = key,
-        defaultValue = defaultValue,
-        read = { sp, k, def ->
-            val stored = sp.getString(k, null) ?: return@Preference def
-            entries.firstOrNull { it.name == stored } ?: def
-        },
-        write = { editor, k, v -> editor.putString(k, v.name) },
-        prefs = prefs,
-    )
+    private inline fun <reified E : Enum<E>> enumPref(key: String, default: E): Preference<E> {
+        val stored = prefs.getString(key, null)
+        val initial = enumValues<E>().firstOrNull { it.name == stored } ?: default
+        return Preference(default, initial) { prefs.edit { putString(key, it.name) } }
+    }
 
     companion object {
         private const val PREFS_NAME = "remuxa_preferences"
