@@ -455,23 +455,24 @@ static void prepare_packet(MediaWriter *writer, const MediaSource *source) {
   packet->pos = -1;
 
   int64_t last_dts = writer->last_mux_dts[out_idx];
-  if (packet->dts != AV_NOPTS_VALUE && packet->pts != AV_NOPTS_VALUE && packet->dts > packet->pts) {
-    int64_t clamped;
-    if (last_dts == AV_NOPTS_VALUE || last_dts < packet->pts)
-      clamped = packet->pts;
-    else if (last_dts >= packet->dts)
-      clamped = packet->dts;
-    else
-      clamped = last_dts + 1;
-    packet->pts = packet->dts = clamped;
-  }
-
-  if (packet->dts != AV_NOPTS_VALUE && last_dts != AV_NOPTS_VALUE) {
-    int64_t min_dts = last_dts + !(writer->output_ctx->oformat->flags & AVFMT_TS_NONSTRICT);
-    if (packet->dts < min_dts) {
-      if (packet->pts >= packet->dts)
-        packet->pts = FFMAX(packet->pts, min_dts);
-      packet->dts = min_dts;
+  if (!(writer->output_ctx->oformat->flags & AVFMT_NOTIMESTAMPS)) {
+    if (packet->dts != AV_NOPTS_VALUE && packet->pts != AV_NOPTS_VALUE && packet->dts > packet->pts) {
+      int64_t clamped;
+      if (last_dts == AV_NOPTS_VALUE || last_dts < packet->pts)
+        clamped = packet->pts;
+      else if (last_dts >= packet->dts)
+        clamped = packet->dts;
+      else
+        clamped = last_dts + 1;
+      packet->pts = packet->dts = clamped;
+    }
+    if (packet->dts != AV_NOPTS_VALUE && last_dts != AV_NOPTS_VALUE) {
+      int64_t min_dts = last_dts + !(writer->output_ctx->oformat->flags & AVFMT_TS_NONSTRICT);
+      if (packet->dts < min_dts) {
+        if (packet->pts >= packet->dts)
+          packet->pts = FFMAX(packet->pts, min_dts);
+        packet->dts = min_dts;
+      }
     }
   }
 

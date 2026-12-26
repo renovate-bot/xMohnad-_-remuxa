@@ -28,6 +28,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Support files larger than 2 GiB on 32-bit builds ([xMohnad](https://github.com/xMohnad))
 - Fix race conditions when opening files concurrently or resetting the modified state after saving ([xMohnad](https://github.com/xMohnad))
 - Fix settings sidebar overlapping options on narrow screens in tablet mode ([xMohnad](https://github.com/xMohnad))
+- Fix subtitle timestamp corruption when extracting non-monotonic tracks to formats without timestamps ([xMohnad](https://github.com/xMohnad))
 
 ## [v0.0.1] - 2026-12-21
 
